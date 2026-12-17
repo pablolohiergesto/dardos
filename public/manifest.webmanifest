@@ -1,0 +1,25 @@
+{
+  "name": "Dardos",
+  "short_name": "Dardos",
+  "description": "Marcador de dardos con dictado e historial entre amigos",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#13120f",
+  "theme_color": "#13120f",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
