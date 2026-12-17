@@ -162,8 +162,8 @@ try {
   await page.locator('.notice', { hasText: '0 partidos recuperados' }).waitFor()
   await shot('jugadores')
 
-  // Nada se sale de la pantalla, en móvil y en ventanas pequeñas
-  for (const [w, h] of [[390, 844], [390, 664], [360, 640], [360, 560], [844, 390], [1024, 768], [1920, 1080]]) {
+  // Nada se sale de la pantalla en distintos tamaños de ordenador (el móvil, en e2e-phone.mjs)
+  for (const [w, h] of [[1024, 768], [1280, 640], [1920, 1080]]) {
     await page.setViewportSize({ width: w, height: h })
     for (const hash of ['#/', '#/historial', '#/jugadores', 'match', 'pair']) {
       if (hash === 'match') {

@@ -9,10 +9,7 @@ function useRoute(): string[] {
   const read = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
   const [route, setRoute] = useState(read)
   useEffect(() => {
-    const on = () => {
-      setRoute(read())
-      scrollTo(0, 0)
-    }
+    const on = () => setRoute(read())
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)
   }, [])
@@ -34,7 +31,10 @@ export function App() {
         {tab('#/historial', 'historial', 'Historial')}
         {tab('#/jugadores', 'jugadores', 'Jugadores')}
       </nav>
-      {page === 'historial' ? <History a={a} b={b} /> : page === 'jugadores' ? <Players /> : <Setup />}
+      {/* La clave hace que cada pantalla empiece arriba del todo. */}
+      <div className="scroll" key={[page, a, b].join('/')}>
+        {page === 'historial' ? <History a={a} b={b} /> : page === 'jugadores' ? <Players /> : <Setup />}
+      </div>
     </>
   )
 }

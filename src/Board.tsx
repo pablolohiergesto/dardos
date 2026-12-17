@@ -11,7 +11,7 @@ const ring = (i: number, r1: number, r2: number) => {
 /** Diana con las medidas reales (en mm). */
 export function Board() {
   return (
-    <svg className="board" viewBox="-226 -226 452 452" aria-hidden="true">
+    <svg className="board" viewBox="-226 -226 452 452" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
       <circle r="225" className="b-edge" />
       {ORDER.map((n, i) => {
         const odd = i % 2

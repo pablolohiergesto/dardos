@@ -15,14 +15,14 @@ function savedConfig(): MatchConfig {
   return { start: 501, legsToWin: 2, setsToWin: 1 }
 }
 
-function Stepper(p: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
+function Stepper(p: { label: string; value: number; min: number; max: number; show?: string; onChange: (n: number) => void }) {
   return (
     <div className="stepper" role="group" aria-label={p.label}>
       <span>{p.label}</span>
       <button type="button" aria-label="Menos" disabled={p.value <= p.min} onClick={() => p.onChange(p.value - 1)}>
         −
       </button>
-      <output>{p.value}</output>
+      <output>{p.show ?? p.value}</output>
       <button type="button" aria-label="Más" disabled={p.value >= p.max} onClick={() => p.onChange(p.value + 1)}>
         +
       </button>
@@ -39,6 +39,7 @@ export function Setup() {
   const [config, setConfig] = useState(savedConfig)
   const [name, setName] = useState('')
   const [error, setError] = useState('')
+  const [adding, setAdding] = useState(false)
   if (!players || !names || !pending) return null
 
   const toggle = (id: string) => {
@@ -47,6 +48,7 @@ export function Setup() {
   }
   const add = async (e: FormEvent) => {
     e.preventDefault()
+    setAdding(true) // por si vienen más, el formulario se queda abierto
     try {
       const p = await addPlayer(name)
       setName('')
@@ -75,7 +77,6 @@ export function Setup() {
   return (
     <main className="setup">
       <div className="setup-form">
-        <h1>¿Quién juega?</h1>
         {last && (
           <a className="resume" href={`#/partido/${last.id}`}>
             <strong>Seguir el partido a medias</strong>
@@ -84,7 +85,8 @@ export function Setup() {
             </span>
           </a>
         )}
-
+        <div className="group players">
+        <h1>¿Quién juega?</h1>
         <div className="chips">
           {players.map((p) => {
             const i = picked.indexOf(p.id)
@@ -100,7 +102,11 @@ export function Setup() {
               </button>
             )
           })}
+          {players.length >= 2 && !adding && (
+            <button type="button" className="chip more" onClick={() => setAdding(true)}>+ Jugador</button>
+          )}
         </div>
+        {(players.length < 2 || adding) && (
         <form className="add" onSubmit={add}>
           <input
             id="new-player"
@@ -113,9 +119,12 @@ export function Setup() {
           />
           <button type="submit">Añadir jugador</button>
         </form>
+        )}
         {error && <p className="error">{error}</p>}
+        </div>
 
-        <h2>Formato: {describeConfig(config)}</h2>
+        <div className="group format">
+        <h2><span className="pre">Formato: </span>{describeConfig(config)}</h2>
         <div className="chips" role="group" aria-label="Puntos de salida">
           {STARTS.map((start) => (
             <button
@@ -131,35 +140,31 @@ export function Setup() {
         </div>
         <div className="steppers">
           <Stepper
-            label={config.setsToWin > 1 ? 'Legs por set' : 'Legs para ganar'}
+            label="Legs"
             value={config.legsToWin}
             min={1}
             max={18}
             onChange={(legsToWin) => setConfig({ ...config, legsToWin })}
           />
-          <label className="switch">
-            <input
-              id="with-sets"
-              type="checkbox"
-              checked={config.setsToWin > 1}
-              onChange={(e) => setConfig({ ...config, legsToWin: e.target.checked ? 3 : 2, setsToWin: e.target.checked ? 2 : 1 })}
-            />
-            Jugar con sets
-          </label>
-          {config.setsToWin > 1 && (
-            <Stepper
-              label="Sets para ganar"
-              value={config.setsToWin}
-              min={2}
-              max={7}
-              onChange={(setsToWin) => setConfig({ ...config, setsToWin })}
-            />
-          )}
+          <Stepper
+            label="Sets"
+            value={config.setsToWin}
+            show={config.setsToWin === 1 ? 'No' : undefined}
+            min={1}
+            max={7}
+            onChange={(setsToWin) => {
+              // Al poner o quitar sets, los legs habituales de cada formato.
+              const legsToWin = config.setsToWin === 1 ? 3 : setsToWin === 1 ? 2 : config.legsToWin
+              setConfig({ ...config, setsToWin, legsToWin })
+            }}
+          />
+        </div>
+
         </div>
 
         {ready && (
-          <>
-            <h2>¿Quién empieza? Un dardo cada uno: el más cerca del bull</h2>
+          <div className="group first">
+            <h2>¿Quién empieza? <span className="why">Un dardo cada uno: el más cerca del bull</span></h2>
             <div className="chips">
               {picked.map((id, i) => (
                 <button
@@ -173,7 +178,7 @@ export function Setup() {
                 </button>
               ))}
             </div>
-          </>
+          </div>
         )}
         <button type="button" className="primary" disabled={!ready} onClick={play}>
           {ready ? 'Empezar' : players.length < 2 ? 'Añade dos jugadores para empezar' : 'Elige dos jugadores'}

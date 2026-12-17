@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { checkout } from '../core/checkout'
-import { applyVisit, BULL, completeVisit, type Dart, label, MISS, total } from '../core/darts'
+import { applyVisit, completeVisit, type Dart, label, total } from '../core/darts'
 import { type Match, type MatchState, replay, score } from '../core/match'
 import { matchStats } from '../core/stats'
 import { parseAlternatives } from '../core/voiceParse'
 import { db } from '../db'
+import { MarkDialog, type Mult, Pad, Slots } from '../Marker'
+import { useIsPhone } from '../screen'
 import { fmtAvg, StatsTable } from '../StatsTable'
 import { useVoice } from '../useVoice'
 
 /** En el marcador los fallos se ponen como 0, que ocupa menos y es como se dicen. */
 const short = (ds: Dart[]) => ds.map((d) => (d.seg === 0 ? '0' : label(d))).join('  ')
-
-const NUMBERS = Array.from({ length: 20 }, (_, i) => i + 1)
 
 export function MatchScreen({ id }: { id: string }) {
   const [match, setMatch] = useState<Match | null | undefined>()
@@ -67,7 +67,11 @@ function Table({ match, names, setMatch }: TableProps) {
   useWakeLock()
   const [draft, setDraft] = useState<Dart[]>([])
   const [slot, setSlot] = useState<number | null>(null)
-  const [mult, setMult] = useState<1 | 2 | 3>(1)
+  const [mult, setMult] = useState<Mult>(1)
+  const phone = useIsPhone()
+  const [opened, setOpened] = useState(false)
+  /** En móvil, un turno a medias (por ejemplo, si el dictado pilla dos dardos) se ve siempre en la ventana. */
+  const marking = phone && (opened || draft.length > 0)
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null)
   const say = useCallback((text: string) => setToast((t) => ({ text, n: (t?.n ?? 0) + 1 })), [])
   useEffect(() => {
@@ -87,6 +91,7 @@ function Table({ match, names, setMatch }: TableProps) {
     setDraft([])
     setSlot(null)
     setMult(1)
+    setOpened(false)
     db.matches.put(m).catch(() => say('No se ha podido guardar el turno en este navegador.'))
   }
 
@@ -129,12 +134,27 @@ function Table({ match, names, setMatch }: TableProps) {
     else push([d])
   }
 
+  /** En la ventana del móvil no se apunta nada hasta confirmar. */
+  const tapInDialog = (d: Dart) => {
+    if (slot !== null) return replaceSlot(slot, d)
+    setDraft([...draft, d])
+    setMult(1)
+  }
+
+  const cancelMark = () => {
+    setDraft([])
+    setSlot(null)
+    setMult(1)
+    setOpened(false)
+  }
+
   const undo = () => {
     if (!match.visits.length) return
     const visits = match.visits.slice(0, -1)
     const { winner: _w, finishedAt: _f, ...rest } = match
     save({ ...rest, visits })
-    setDraft(match.visits[match.visits.length - 1])
+    // En el móvil se vuelve al marcador limpio, para repetir el turno de viva voz o con Marcar.
+    if (!phone) setDraft(match.visits[match.visits.length - 1])
   }
 
   const back = () => {
@@ -158,7 +178,8 @@ function Table({ match, names, setMatch }: TableProps) {
     if (p.unknown.length) {
       // Algo no se ha entendido: se enseña, pero no se apunta solo.
       setDraft([...base, ...p.darts])
-      return say(`He oído «${texts[0]}». Revisa los dardos antes de apuntar.`)
+      if (!phone) say(`He oído «${texts[0]}». Revisa los dardos antes de apuntar.`)
+      return
     }
     push(p.darts, base)
   }
@@ -168,7 +189,7 @@ function Table({ match, names, setMatch }: TableProps) {
   const keys = useRef({ down: (_: KeyboardEvent) => {}, up: (_: KeyboardEvent) => {} })
   keys.current = {
     down: (e) => {
-      if (s.winner !== undefined || e.ctrlKey || e.metaKey || e.altKey) return
+      if (s.winner !== undefined || marking || e.ctrlKey || e.metaKey || e.altKey) return
       if (e.key === ' ') {
         e.preventDefault()
         if (!e.repeat) void voice.start()
@@ -204,12 +225,11 @@ function Table({ match, names, setMatch }: TableProps) {
 
   return (
     <main
-      className="match"
+      className={phone ? 'match phone' : 'match'}
       // Tras un clic, el foco en el botón haría que Intro repitiera el dardo.
       onPointerUp={() => (document.activeElement as HTMLElement | null)?.blur()}
     >
-      <div className="top">
-        <a className="exit" href="#/">Salir</a>
+      <a className="exit" href="#/">Salir</a>
       <section
         className="sides"
         aria-label="Marcador. Mantén pulsado para dictar"
@@ -247,7 +267,15 @@ function Table({ match, names, setMatch }: TableProps) {
                 {on && hint ? (
                   <p className="last finish">{hint.map(label).join('  ')}</p>
                 ) : (
-                  <p className="last">{last ? `${short(last.darts)} = ${last.bust ? 'se pasa' : last.scored}` : ''}</p>
+                  <p className="last">
+                    {last
+                      ? phone && last.bust
+                        ? 'Se pasa'
+                        : `${short(last.darts)} = ${last.bust ? 'se pasa' : last.scored}`
+                      : phone && on && voice.supported && !match.visits.length
+                        ? 'Mantén y dicta'
+                        : ''}
+                  </p>
                 )}
                 {/* Ocupa sitio en los dos lados para que el número no salte al cambiar de turno. */}
                 <button
@@ -257,7 +285,10 @@ function Table({ match, names, setMatch }: TableProps) {
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={undo}
                 >
-                  Deshacer
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" />
+                  </svg>
+                  <span>Deshacer</span>
                 </button>
                 <p className="avg">Media {fmtAvg(stats[p])}</p>
               </div>
@@ -265,29 +296,23 @@ function Table({ match, names, setMatch }: TableProps) {
           )
         })}
       </section>
-      </div>
 
+      {phone ? (
+        voice.listening ? (
+          <p className="heard live">{voice.heard || 'Te escucho…'}</p>
+        ) : (
+          <button type="button" className="mark" onClick={() => setOpened(true)}>
+            Marcar
+          </button>
+        )
+      ) : (
       <section className="entry">
         <div className={`bar${voice.listening ? ' live' : ''}`}>
           {voice.listening ? (
             <p className="heard">{voice.heard || 'Te escucho…'}</p>
           ) : (
             <>
-              <div className="slots">
-                {[0, 1, 2].map((i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    className="slot"
-                    disabled={!draft[i]}
-                    aria-pressed={slot === i}
-                    aria-label={draft[i] ? `Dardo ${i + 1}: ${label(draft[i])}. Cambiar` : `Dardo ${i + 1}, vacío`}
-                    onClick={() => setSlot(slot === i ? null : i)}
-                  >
-                    {draft[i] ? label(draft[i]) : ''}
-                  </button>
-                ))}
-              </div>
+              <Slots draft={draft} slot={slot} setSlot={setSlot} />
               {draft.length ? (
                 <button type="button" className="ok" onClick={() => commit(draft)}>
                   {now.bust ? 'Apuntar: se pasa' : `Apuntar ${total(now.darts)}`}
@@ -308,23 +333,26 @@ function Table({ match, names, setMatch }: TableProps) {
           )}
         </div>
 
-        <div className="pad">
-          {NUMBERS.map((n) => (
-            <button key={n} type="button" className="num" onClick={() => tap({ seg: n, mult })}>
-              {mult > 1 && <small>{mult === 2 ? 'D' : 'T'}</small>}
-              {n}
-            </button>
-          ))}
-          <div className="mods">
-            <button type="button" aria-pressed={mult === 2} onClick={() => setMult(mult === 2 ? 1 : 2)}>Doble</button>
-            <button type="button" aria-pressed={mult === 3} onClick={() => setMult(mult === 3 ? 1 : 3)}>Triple</button>
-            <button type="button" onClick={() => tap({ seg: 25, mult: 1 })}>25</button>
-            <button type="button" onClick={() => tap(BULL)}>Bull</button>
-            <button type="button" onClick={() => tap(MISS)}>Fallo</button>
-            <button type="button" onClick={back} disabled={!draft.length}>Borrar</button>
-          </div>
-        </div>
+        <Pad mult={mult} setMult={setMult} onDart={tap} onBack={back} canBack={!!draft.length} />
       </section>
+      )}
+      {marking && (
+        <MarkDialog
+          side={me}
+          name={names[me]}
+          draft={draft}
+          slot={slot}
+          setSlot={setSlot}
+          now={now}
+          full={full}
+          mult={mult}
+          setMult={setMult}
+          onDart={tapInDialog}
+          onBack={back}
+          onConfirm={() => commit(draft)}
+          onCancel={cancelMark}
+        />
+      )}
       <div className="toast" role="status">{toast && <p key={toast.n}>{toast.text}</p>}</div>
     </main>
   )
@@ -347,6 +375,7 @@ function Result(p: { match: Match; state: MatchState; names: [string, string]; o
     location.hash = `#/partido/${m.id}`
   }
   return (
+    <div className="scroll">
     <main className="page result">
       <h1 className={`side${state.winner}`}>Gana {names[state.winner!]}</h1>
       <div className="versus">
@@ -362,5 +391,6 @@ function Result(p: { match: Match; state: MatchState; names: [string, string]; o
       </div>
       <StatsTable a={a} b={b} names={names} />
     </main>
+    </div>
   )
 }
